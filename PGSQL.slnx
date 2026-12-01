@@ -2,5 +2,9 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="PGSQL/PGSQL.vcxproj" />
+  <Project Path="PGSQL/PGSQL.DLL.vcxproj" />
+  <Project Path="PGSQL/PGSQL.LIB.vcxproj" />
+  <Folder Name="/PGSQL.Tests/">
+    <Project Path="PGSQL.Tests/IntegrationTest/IntegrationTest.vcxproj" />
+  </Folder>
 </Solution>

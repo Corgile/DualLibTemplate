@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- PGSQLLink: Shared (default) links PGSQL.DLL.vcxproj (DLL + import lib); Static links PGSQL.LIB.vcxproj (static lib). -->
+  <PropertyGroup>
+    <PGSQLLink Condition="'$(PGSQLLink)' == ''">Shared</PGSQLLink>
+    <VcpkgAutoLink>false</VcpkgAutoLink>
+    <OutDir>$(SolutionDir)Build\Target\$(Platform)\$(Configuration)\Tests\</OutDir>
+    <IntDir>$(SolutionDir)Build\Intermediates\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>
+        $(MSBuildThisFileDirectory)..\PGSQL\include;
+        %(AdditionalIncludeDirectories)
+      </AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(PGSQLLink)' == 'Static'">
+        PGSQL_STATIC;
+        %(PreprocessorDefinitions)
+      </PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>
+        gtest.lib;
+        gtest_main.lib;
+        %(AdditionalDependencies)
+      </AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(PGSQLLink)' == 'Shared'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\PGSQL\PGSQL.DLL.vcxproj">
+      <Project>{E224F152-AA70-4F2D-AD63-4D31E93E371F}</Project>
+    </ProjectReference>
+    <None Include="$(SolutionDir)Build\Target\$(Platform)\$(Configuration)\DLL\PGSQL.dll">
+      <Link>PGSQL.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="$(SolutionDir)Build\Target\$(Platform)\$(Configuration)\DLL\PGSQL.pdb">
+      <Link>PGSQL.pdb</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </None>
+  </ItemGroup>
+  <ItemGroup Condition="'$(PGSQLLink)' == 'Static'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\PGSQL\PGSQL.LIB.vcxproj">
+      <Project>{3B7E2A48-1D6C-4F5B-9A3E-7C2D8E4F6B15}</Project>
+    </ProjectReference>
+  </ItemGroup>
+</Project>
