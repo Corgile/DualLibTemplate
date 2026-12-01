@@ -1,27 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
+
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <PropertyGroup>
-    <TargetName>PGSQL</TargetName>
-    <IntDir>$(SolutionDir)Build\Intermediates\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-  </PropertyGroup>
-  <ItemDefinitionGroup>
-    <ClCompile>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <ConformanceMode>true</ConformanceMode>
-      <LanguageStandard>stdcpp17</LanguageStandard>
-      <AdditionalIncludeDirectories>
-        $(MSBuildThisFileDirectory)include;
-        %(AdditionalIncludeDirectories)
-      </AdditionalIncludeDirectories>
-    </ClCompile>
-  </ItemDefinitionGroup>
-  <ItemGroup>
-    <ClCompile Include="$(MSBuildThisFileDirectory)source\Version.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Export.h" />
-    <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Version.h" />
-  </ItemGroup>
+    <PropertyGroup>
+        <TargetName>PGSQL</TargetName>
+        <IntDir>$(SolutionDir)Build\Intermediates\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    </PropertyGroup>
+    <ItemDefinitionGroup>
+        <ClCompile>
+            <PrecompiledHeader>NotUsing</PrecompiledHeader>
+            <WarningLevel>Level3</WarningLevel>
+            <SDLCheck>true</SDLCheck>
+            <ConformanceMode>true</ConformanceMode>
+            <LanguageStandard>stdcpp20</LanguageStandard>
+            <AdditionalIncludeDirectories>
+                $(MSBuildThisFileDirectory)include;
+                %(AdditionalIncludeDirectories)
+            </AdditionalIncludeDirectories>
+        </ClCompile>
+    </ItemDefinitionGroup>
+    <ItemGroup>
+        <ClCompile Include="$(MSBuildThisFileDirectory)source\Version.cpp" />
+        <ClCompile Include="$(MSBuildThisFileDirectory)source\Expression.cpp" />
+        <ClCompile Include="$(MSBuildThisFileDirectory)source\Query.cpp" />
+    </ItemGroup>
+    <ItemGroup>
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Export.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Version.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\PGSQL.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Expression.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\Query.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\detail\Text.h" />
+        <ClInclude Include="$(MSBuildThisFileDirectory)source\Internal.h" />
+    </ItemGroup>
 </Project>

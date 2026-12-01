@@ -6,13 +6,22 @@
 
 PGSQL 是一个**面向 Windows 的原生 C++17 库**。项目文件中的 `Keyword` 写明了它的定位：*"SQL builder for PostgreSQL"*——一个构建 SQL 语句的库，不是数据库驱动。它**不**链接 libpq 或任何其他 PostgreSQL 客户端库，也没有第三方运行时依赖。
 
-项目处于非常早期阶段（`main` 分支三个提交）：
+项目处于早期阶段，但已经有一个可用的 SELECT 语句 builder：
 
-- 全部公开 API 只有一个函数 `PGSQL::Version()`（`PGSQL/include/PGSQL/Version.h`），返回 `"0.1.0"`（`PGSQL/source/Version.cpp`）。
-- `PGSQL/include/PGSQL/PGSQL.h` 是一个空的总头文件，预留给未来的公开 API。
-- 唯一的测试是一个 Google Test 冒烟测试，只证明测试框架能链接，尚未调用库。
-
-目前还没有任何 SQL 构建代码。下面所有内容都是新代码需要遵循的脚手架。
+- 公开 API：`PGSQL::Version()`（`PGSQL/include/PGSQL/Version.h`）和 SELECT builder——`Expression.h`（表达式）、`Query.h`（查询 builder、CTE、集合运算、锁），唯一导出函数是 `PGSQL::Render(const Query&)`，返回 `SqlText`（`PGSQL/include/PGSQL/Query.h`）。
+- API 形态（v4）：PascalCase 骨架 `Select(...).From(...).Where(...)`，子句参数全部是**可变参数列表**，尽可能摊平嵌套。核心写法原则：
+  - **谓词是表达式的方法**：`Col("age").Between(18, 30)`、`Col("name").Like("A%")`、`"id"_col.In(1, 2, 3)`、`.IsNull()`、`.Cast("text")`——没有同名的自由函数，避免两套写法。
+  - **WITH 是入口**（符合文法语序）：`With(cte).With(cte2).Select(...)`、`WithRecursive(cte).Select(...)`；`Select` 上没有 `.With()` 方法，调用顺序由类型锁死。
+  - **裸字符串便捷**（`detail::ToExpr` 规则）：语义无歧义的位置直接接字符串——select target（`Select("id","name")`）、FROM（`.From("users")`、`a.Join("b")`）、`.GroupBy("a")`、`.OrderBy("d")`、`.In(...)`、`.Partition(...)`、`.DistinctOn(...)`——字符串一律解释为**列/表引用**。
+  - **运算符需要类类型 lhs**（C++ 语言限制，两侧都是内置类型时用户定义运算符不参与重载决议）：`"age"_col > 18`。右值字符串**必须**显式 `Str(...)` 或 `"..."_str`（`Expr` 没有字符串构造函数，这正是防歧义/防注入点：`'O'Reilly'` 永远不可能被渲染成标识符）。
+  - **UDL**（`namespace PGSQL::Literals`）：`"col"_col` 列、`"txt"_str` 字符串字面量、`"t"_tbl` 表引用、`"nullif"_func(a, b)` 绑定函数名的可调用对象（`FuncLiteral`，可存成值复用），聚合修饰链式：`"sum"_func.Distinct()(x)`、`"count"_func.Filter(cond)(x)`、`"count"_func.Star()()`。
+  - **命名函数 vs `_func` 兜底**：常用函数直接提供命名 callable（渲染小写 SQL 名），没提供的用 `"name"_func(...)`。已提供（`Expression.h` "Common SQL functions" 区域）：条件 `Coalesce/Nullif/Greatest/Least`；字符串 `Upper/Lower/Length/Substring/Trim/Replace/SplitPart/StartsWith/Lpad/Rpad/Repeat/ConcatWs`；数学 `Abs/Round/Power/Sqrt/Mod/Floor/Ceil/Exp/Ln/Log/Random`；日期时间 `Now/Age/DateTrunc/DatePart/ToChar/ToDate/ToTimestamp/ToNumber`；聚合 `Count/Sum/Avg/Min/Max/CountStar/StringAgg/ArrayAgg/BoolAnd/BoolOr/Every`；数组 `Cardinality`。聚合都带 `FuncOptions` 尾参（DISTINCT/FILTER/星号）。**字符串语义参数**（`DateTrunc("day", ...)`、`Replace(x, "a", "b")`、`ToChar(x, "YYYY-MM-DD")` 这类 SQL 里就是字面量的参数）有 `const char*` 特化重载自动加引号，想传列引用用 `Col/_col` 的 Expr 重载——否则按通用规则裸字符串会被当列。
+  - 数字隐式转换（`Expr(int64_t)/Expr(int)/Expr(double)` 非 explicit）；`TableRef::operator[]` 取限定列（`u["name"]`）；JOIN 是 `TableRef` 的方法（`u.LeftJoin(o).On(...)`）；`Expr::As/Asc/Desc/NullsLast()` 直接构造 Target/OrderItem。
+- **type-state 编译期强制子句顺序**：`SelectStage : FromStage : WhereStage : GroupByStage : HavingStage : WindowStage : TailStage` 继承链，每层只暴露本层及后续子句方法（同一层重复调用是追加语义，如 `.Where(a).Where(b)` 合成 AND）。`TailStage` 含 OrderBy/Limit/Offset/Fetch、ForXxx 锁和 9 个集合运算方法。`WithStage` 是 WITH 入口阶段，只暴露 `.With(...)`（追加 CTE）和 `.Select(...)`（进入 SELECT 链）。阶段是零开销薄包装，全部状态在 `detail::QueryNode`，方法 copy-mutate-return。
+- `PGSQL/include/PGSQL/PGSQL.h` 是总头文件，汇入全部公开头。
+- `PGSQL/include/PGSQL/detail/Text.h` 是标识符/字面量渲染的内部 helper（公开头内、detail 命名空间）。
+- builder 是 header-only 的值类型（内部可用 STL），不可变节点树在 `detail` 命名空间；渲染只发生在 `PGSQL/source/` 的两个 .cpp（`Expression.cpp`、`Query.cpp`），`source/Internal.h` 是它们之间的私有桥接头文件。
+- 测试在 `PGSQL.Tests/IntegrationTest/`：`IntegrationTest.cpp` 冒烟测试；`TestSql.h` 提供 `TestUtil::Sql()` helper（渲染 + libpg_query 校验，见下文）；`SelectTests.cpp` 覆盖 SELECT 文法主干（DISTINCT、JOIN、GROUP BY 族、WINDOW、CTE、集合运算、锁等）；`FunctionTests.cpp` 按**族系**覆盖常用函数与复杂组合查询——`FunctionTest`（字符串拼接 `||` 与字符串函数、聚合及 DISTINCT/FILTER、条件函数、数学函数、日期时间、FROM 集合返回函数）和 `ComplexTest`（报表查询、CTE 分页、集合运算链、动态过滤、派生表 + 窗口）。
 
 ## 技术栈与工具链
 
@@ -25,7 +34,7 @@ PGSQL 是一个**面向 Windows 的原生 C++17 库**。项目文件中的 `Keyw
 | CRT | 动态 CRT（Debug `/MDd`，Release `/MD`）——必须与 vcpkg 二进制一致 |
 | CI / 打包 | 无。没有流水线、安装程序、NuGet/vcpkg export |
 
-MSBuild **不在**普通 shell 的 `PATH` 里。请使用 *VS 2026 的 Developer Command Prompt / Developer PowerShell*
+MSBuild **不在**普通 shell 的 `PATH` 里。请使用 *VS 2026 的 Developer Command Prompt / Developer PowerShell*，或者直接用完整路径（本机 vswhere 找到的是 `D:\Productivity\Microsoft\VisualStudio\18\Professional\MSBuild\Current\Bin\amd64\MSBuild.exe`）。
 
 
 ## 仓库结构
@@ -37,15 +46,24 @@ PGSQL/
   PGSQL.DLL.vcxproj(+.filters)   动态库 -> Build\Target\<plat>\<cfg>\DLL\PGSQL.dll + PGSQL.lib
   PGSQL.LIB.vcxproj(+.filters)   静态库 -> Build\Target\<plat>\<cfg>\LIB\PGSQL.lib
   include/PGSQL/                 公开头文件（include 根是 PGSQL/include；用 <PGSQL/Name.h> 引用）
-    PGSQL.h                      总头文件（目前为空）
+    PGSQL.h                      总头文件（汇入全部公开头）
     Export.h                     PGSQL_API 导出/导入宏
     Version.h                    PGSQL::Version()
-  source/                        私有 .cpp（Version.cpp）
+    Expression.h                 表达式 builder（运算符重载、函数、CAST、BETWEEN/IN/LIKE 等）
+    Query.h                      查询 builder（SELECT 全部子句、TABLE 形式、CTE、集合运算、锁）
+    detail/Text.h                标识符/字面量渲染 helper（detail 命名空间）
+  source/                        私有 .cpp（Version.cpp、Expression.cpp、Query.cpp）+ 私有桥接头 Internal.h
 PGSQL.Tests/
   PGSQL.Tests.props              所有测试项目共用的设置（gtest、PGSQLLink 开关）
   IntegrationTest/
     IntegrationTest.vcxproj(+.filters)
-    IntegrationTest.cpp          Google Test 可执行文件
+    IntegrationTest.cpp          Google Test 冒烟测试
+    TestSql.h                    TestUtil::Sql()：渲染 + libpg_query 校验的统一入口
+    SelectTests.cpp              SELECT 文法主干的精确 SQL 断言测试
+    FunctionTests.cpp            函数族系（FunctionTest）与复杂组合（ComplexTest）测试
+  libpg_query-18.1.0/            预编译的 PostgreSQL 解析器（见下方"依赖"一节）
+    include/pg_query.h           C API 头文件
+    lib/pg_query.lib             x64 MSVC 静态库（/MT 编译）
 Build/                           已 gitignore 的构建输出（Intermediates\ 和 Target\）
 .gitignore
 ```
@@ -138,6 +156,19 @@ Build\Target\x64\Debug\Tests\IntegrationTest.exe --gtest_filter=SmokeTest.*
 - 只有测试项目依赖 vcpkg，库项目必须保持零依赖。
 - vcpkg 的 `x64-windows` 二进制使用动态 CRT，任何项目都不要改成 `/MT`/`/MTd`。
 
+## 依赖——libpg_query（语法校验）
+
+`PGSQL.Tests/libpg_query-18.1.0/` 是一份**预编译**的 libpg_query（PostgreSQL 18.1 解析器的独立 C 库），用户手工放入，不是 vcpkg 产物（vcpkg port 只有 18.0.0）。测试用它把每条生成的 SQL 交给真正的 PG 解析器验证文法：`TestSql.h` 的 `TestUtil::Sql()` helper 在返回字符串之前先调用 `pg_query_parse`，解析失败即测试失败。所有测试因此同时覆盖"字符串精确匹配"和"PG 文法合法"两个断言。
+
+接线（`PGSQL.Tests/PGSQL.Tests.props`）：
+
+- `AdditionalIncludeDirectories` 加 `$(MSBuildThisFileDirectory)libpg_query-18.1.0\include`；`AdditionalLibraryDirectories` 加 `…\lib`；`AdditionalDependencies` 加 `pg_query.lib`。
+- **该 lib 是 `/MT`（静态 CRT）编译的**，与其余全部 `/MD` 二进制冲突。props 里用 `IgnoreSpecificDefaultLibraries=LIBCMT` 解决：pg_query 的 CRT 符号改为解析到共享的动态 CRT，链接器不再有 LNK4098，也不会链接进第二份 CRT。（注意元素名是 `IgnoreSpecificDefaultLibraries`，`IgnoreDefaultLibraryNames` 不生效。）
+
+API 要点（`pg_query.h`，有 `extern "C"` 保护）：`PgQueryParseResult pg_query_parse(const char*)`，`result.error == NULL` 即解析成功，用完调 `pg_query_free_parse_result(result)`。error 里有 `message` / `cursorpos` 等字段。它只做解析，不查 catalog——不存在的表和函数也能通过。
+
+曾踩到的坑：PG 规定 `FETCH ... WITH TIES` 必须带 `ORDER BY`（解析期就报错），所以测试用例里 `WithTies()` 要配 `OrderBy(...)`。builder 本身不做这种语义校验——生成非法但可组合的 SQL 是允许的，测试负责按 PG 的规则写合法用例。
+
 ## 编译与链接设置
 
 统一在 `PGSQL.Library.props`（库）和 `PGSQL.Tests.props`（测试）里设置，不要在 `.vcxproj` 里重复。
@@ -155,7 +186,7 @@ Build\Target\x64\Debug\Tests\IntegrationTest.exe --gtest_filter=SmokeTest.*
 - **头/源文件命名**：公开头文件 `PGSQL/include/PGSQL/<Name>.h`，实现 `PGSQL/source/<Name>.cpp`。使用者 `#include <PGSQL/<Name>.h>`；库内部也用同样的全限定形式（`#include <PGSQL/Version.h>`），不用相对 `..` 路径。
 - 所有公开内容放在 `namespace PGSQL`。内部辅助放在 `.cpp` 或匿名命名空间里，不导出。
 - 格式：4 空格缩进，Allman 大括号（命名空间、函数、控制流的左大括号单独一行），每个头文件 `#pragma once`，不会抛异常的函数加 `noexcept`。注释和标识符用英文。
-- 保持公开接口对 ABI 友好：目前唯一的导出返回 `const char*` 字面量（静态存储，无分配）。不要让 STL 类型跨 DLL 边界，除非将来改为仅静态库分发。
+- 保持公开接口对 ABI 友好：唯一导出函数 `Render` 只传入 `const Query&`、按值返回 `SqlText`（一个轻量句柄，其 `Data()`/`Size()` 给出 `const char*` 视图）。builder 类型全部 header-only 且 inline，不产生需要跨 DLL 边界的符号；不要让 STL 类型出现在导出函数的签名里，除非将来改为仅静态库分发。
 
 ### 新增库文件——检查清单
 
@@ -164,8 +195,6 @@ Build\Target\x64\Debug\Tests\IntegrationTest.exe --gtest_filter=SmokeTest.*
 1. `PGSQL/PGSQL.Library.props`——加 `<ClCompile Include="$(MSBuildThisFileDirectory)source\X.cpp" />` 或 `<ClInclude Include="$(MSBuildThisFileDirectory)include\PGSQL\X.h" />`。**真正参与编译的是这一条。** 两个库 `.vcxproj` 里都不列源文件。
 2. `PGSQL/PGSQL.DLL.vcxproj.filters` **和** `PGSQL/PGSQL.LIB.vcxproj.filters`——在 `Source Files` / `Header Files` 下加对应的 `<Filter>` 条目。这是手工维护的重复项，只影响 IDE 显示；两份都要改以保持一致。
 3. 新的公开符号加 `PGSQL_API`。
-
-已知的不一致：`include\PGSQL\PGSQL.h` 只在 `PGSQL.DLL.vcxproj` 里作为 `ClInclude` 列出（props、LIB 项目、所有 `.filters` 里都没有）。新文件不要照抄这个模式。
 
 ### 新增测试
 

@@ -2,9 +2,9 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="PGSQL/PGSQL.DLL.vcxproj" />
-  <Project Path="PGSQL/PGSQL.LIB.vcxproj" />
+  <Project Path="PGSQL/PGSQL.DLL.vcxproj" Id="e224f152-aa70-4f2d-ad63-4d31e93e371f" />
+  <Project Path="PGSQL/PGSQL.LIB.vcxproj" Id="3b7e2a48-1d6c-4f5b-9a3e-7c2d8e4f6b15" />
   <Folder Name="/PGSQL.Tests/">
-    <Project Path="PGSQL.Tests/IntegrationTest/IntegrationTest.vcxproj" />
+    <Project Path="PGSQL.Tests/IntegrationTest/IntegrationTest.vcxproj" Id="c5a9e7f2-4b1d-4e8a-9c36-2f7d6b0e8a54" />
   </Folder>
 </Solution>
